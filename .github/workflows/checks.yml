@@ -37,6 +37,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: false
       - uses: actions/cache@v4
         with:
           path: |
