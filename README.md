@@ -1,6 +1,8 @@
 # CI/CD plan
 
-This repo is a bare React Native 0.88.1 app (not Expo), with Node 22, Android `minSdk` 24 / `compileSdk` 37, and no CI yet. Release Android builds are still signed with the debug keystore, the iOS bundle id is still the template default (`org.reactjs.native.example.…`), and `Podfile.lock` / `Gemfile.lock` are not in the repo. Those three facts decide what a first pipeline can honestly do.
+v1 is implemented with native GitHub Actions. Pull requests to `main` run lint, types, Jest, an Android debug build, and an iOS simulator build. A push to `main`, or a manual run, also uploads an unsigned Android App Bundle and an unsigned iOS archive.
+
+This repo is a bare React Native 0.88.1 app (not Expo), with Node 22, Android `minSdk` 24 / `compileSdk` 37, and bundle id `com.deploymentapp` on both platforms. Release builds stay unsigned until an upload keystore and Apple credentials exist.
 
 The useful split is: **pull requests prove the app compiles, merges to `main` produce installable binaries.** Store upload comes after that, and only if you want it.
 
@@ -10,8 +12,8 @@ flowchart LR
   PR --> AndDebug["Android debug APK on Ubuntu"]
   PR --> IosSim["iOS simulator build on macOS, signing off"]
   Merge["Push to main after merge"] --> Checks
-  Merge --> AndRel["Signed Android AAB"]
-  Merge --> IosIpa["iOS archive or IPA"]
+  Merge --> AndRel["Unsigned Android AAB"]
+  Merge --> IosIpa["Unsigned iOS archive"]
   AndRel --> Artifact["GitHub Actions artifacts"]
   IosIpa --> Artifact
   Tag["Tag or manual run"] --> Stores["Play Internal and TestFlight"]
@@ -22,7 +24,7 @@ flowchart LR
 | Event | Trigger | What runs | Secrets |
 | --- | --- | --- | --- |
 | PR to `main` | `pull_request` to `main` | Lint, TypeScript, Jest, Android `assembleDebug`, iOS simulator build | None. Fork PRs on a public repo cannot read secrets, so this job must stay unsigned. |
-| Merge into `main` | `push` to `main` | Same checks, plus a release Android App Bundle and an iOS archive | Release keystore and, later, Apple credentials |
+| Merge into `main` | `push` to `main` | Same checks, plus a release Android App Bundle and an iOS archive | None in v1. Both release builds are unsigned. |
 | Rebuild by hand | `workflow_dispatch` | Pick Android, iOS, or both | Same as merge |
 | Store release | tag `v*` or a published GitHub Release | Upload the already-signed build | Play and App Store Connect credentials, with a protected environment so it cannot fire from a fork |
 
@@ -70,16 +72,18 @@ For a public test repo, artifacts on `main` are the right end state of v1. Store
 
 **Before any workflow file**
 
-- Commit `Gemfile.lock` and `Podfile.lock` so CI installs the same pods every time.
-- Give the app a real bundle id and keep Android `applicationId` (`com.deploymentapp`) aligned with it.
-- Split the Android release signing config off the debug keystore. Leave release unsigned until the keystore secret exists.
-- Cache npm, Gradle, and CocoaPods. Cancel in-progress runs on the same PR.
+- `Gemfile.lock` and `Podfile.lock` are committed so CI installs the same pods every time.
+- Both platforms use `com.deploymentapp`.
+- Android release signing is separate from the debug keystore. Release stays unsigned until `ANDROID_UPLOAD_STORE_FILE` is set.
+- Workflows cache npm, Gradle, and CocoaPods. Pull request runs cancel when a newer commit is pushed.
 
 **v1 — PR and merge, no store accounts**
 
-- On every PR to `main`: ESLint, `tsc`, Jest, `assembleDebug` on Ubuntu, simulator build on macOS.
-- On push to `main`: the same, plus `bundleRelease` (AAB) and an iOS archive, uploaded as artifacts.
-- Manual `workflow_dispatch` to rebuild one platform.
+Workflows: `.github/workflows/pr.yml`, `.github/workflows/main.yml`, and the shared `.github/workflows/checks.yml`.
+
+- On every PR to `main`: ESLint, `tsc`, Jest, `assembleDebug` on `ubuntu-24.04`, simulator build on `xcode-27` with signing off.
+- On push to `main`: the same, plus `bundleRelease` and an unsigned iOS archive, uploaded as artifacts for 30 days.
+- Manual run (`workflow_dispatch`) rebuilds Android, iOS, or both. CI builds `arm64-v8a` only, so the Android artifact is not a full Play bundle yet.
 
 **v2 — installable builds**
 
